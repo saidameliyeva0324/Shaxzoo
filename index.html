@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>❤️ SH</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: #120610;
+      overflow: hidden;
+      touch-action: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+    }
+    .sound-toggle {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 3;
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 192, 211, 0.45);
+      background: rgba(255, 228, 236, 0.14);
+      backdrop-filter: blur(12px);
+      color: #ffe4ec;
+      font-size: 20px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      pointer-events: auto;
+      padding: 0;
+    }
+    .ui {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      pointer-events: none;
+      padding: 0 16px;
+    }
+    .big-heart {
+      position: relative;
+      width: 150px;
+      height: 150px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, rgba(255, 182, 203, 0.35), rgba(244, 63, 94, 0.14));
+      border: 1px solid rgba(255, 182, 203, 0.42);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      pointer-events: auto;
+      user-select: none;
+      box-shadow: 0 0 50px rgba(244, 63, 94, 0.35);
+      transition: transform 0.18s ease, box-shadow 0.22s ease;
+    }
+    .big-heart.lub {
+      transform: scale(1.16);
+      box-shadow: 0 0 78px rgba(244, 63, 94, 0.78);
+    }
+    .big-heart.dub {
+      transform: scale(1.09);
+      box-shadow: 0 0 62px rgba(255, 120, 160, 0.6);
+    }
+    .big-heart:active { transform: scale(0.88); }
+    .heart-emoji {
+      font-size: 94px;
+      line-height: 1;
+    }
+    .heart-letter {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      font-size: 38px;
+      font-weight: 900;
+      color: #fff5f8;
+      text-shadow: 0 0 12px rgba(255, 255, 255, 0.9), 0 2px 10px rgba(120, 0, 40, 0.8);
+      transform: translateY(-4px);
+      pointer-events: none;
+      letter-spacing: -1px;
+    }
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    button {
+      pointer-events: auto;
+      border: 1px solid rgba(255, 192, 211, 0.45);
+      background: rgba(255, 228, 236, 0.14);
+      backdrop-filter: blur(12px);
+      color: #ffe4ec;
+      padding: 11px 20px;
+      border-radius: 999px;
+      font-size: 14.5px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 10px 30px rgba(244, 63, 94, 0.25);
+    }
+    button:active { transform: scale(0.95); }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <button class="sound-toggle" id="soundBtn" title="Ovozni yoqish/o'chirish">🔊</button>
+
+  <div class="ui">
+    <div class="big-heart" id="heartBtn">
+      <span class="heart-emoji">❤️</span>
+      <span class="heart-letter">SH</span>
+    </div>
+    <div class="btn-row">
+      <button id="formHeartBtn">💘 Yurakka yig‘</button>
+      <button id="formShBtn">✨ SH harfiga yig‘</button>
+    </div>
+  </div>
+
+  <script>
+    // Ovoz tizimi (Web Audio API — internetsiz ishlaydi)
+    let audioCtx = null;
+    let masterBus = null;
+    let bgBus = null;
+    let fxBus = null;
+    let soundOn = true;
+    let bgTimer = null;
+    let heartbeatTimer = null;
+    let chordIndex = 0;
+    let introPlayed = false;
+
+    const heartBtn = document.getElementById('heartBtn');
+    const bgChords = [
+      [261.63, 329.63, 392.00, 493.88],
+      [220.00, 261.63, 329.63, 392.00],
+      [174.61, 220.00, 261.63, 329.63],
+      [196.00, 246.94, 293.66, 392.00]
+    ];
+    const notes = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+
+    function ensureAudioCtx() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        audioCtx = new AC();
+
+        const comp = audioCtx.createDynamicsCompressor();
+        comp.threshold.setValueAtTime(-16, audioCtx.currentTime);
+        comp.knee.setValueAtTime(24, audioCtx.currentTime);
+        comp.ratio.setValueAtTime(4, audioCtx.currentTime);
+        comp.attack.setValueAtTime(0.015, audioCtx.currentTime);
+        comp.release.setValueAtTime(0.26, audioCtx.currentTime);
+
+        masterBus = audioCtx.createGain();
+        masterBus.gain.setValueAtTime(1.0, audioCtx.currentTime);
+
+        bgBus = audioCtx.createGain();
+        bgBus.gain.setValueAtTime(0.14, audioCtx.currentTime);
+
+        fxBus = audioCtx.createGain();
+        fxBus.gain.setValueAtTime(0.18, audioCtx.currentTime);
+
+        bgBus.connect(comp);
+        fxBus.connect(comp);
+        comp.connect(masterBus);
+        masterBus.connect(audioCtx.destination);
+      }
+      return audioCtx;
+    }
+
+    function playHeartbeatThump(startFreq = 86, endFreq = 40, peak = 0.95, dur = 0.34) {
+      if (!soundOn || !audioCtx || audioCtx.state !== 'running') return;
+      const now = audioCtx.currentTime;
+
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const filter = audioCtx.createBiquadFilter();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(startFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur * 0.85);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(145, now);
+      filter.Q.setValueAtTime(1.1, now);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(peak, now + 0.032);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(masterBus);
+
+      osc.start(now);
+      osc.stop(now + dur + 0.04);
+    }
+
+    function doDukDuk(withVibrate = false) {
+      heartBtn.classList.add('lub');
+      playHeartbeatThump(92, 42, 1.0, 0.34);
+      if (withVibrate && navigator.vibrate) navigator.vibrate([50, 75, 40]);
+
+      setTimeout(() => heartBtn.classList.remove('lub'), 175);
+
+      setTimeout(() => {
+        heartBtn.classList.add('dub');
+        playHeartbeatThump(78, 36, 0.72, 0.3);
+      }, 235);
+
+      setTimeout(() => heartBtn.classList.remove('dub'), 410);
+    }
+
+    function startHeartbeatLoop() {
+      if (heartbeatTimer) return;
+      doDukDuk(false);
+      heartbeatTimer = setInterval(() => {
+        doDukDuk(false);
+      }, 1220);
+    }
+
+    function playSoftPad(freqs, duration = 4.4) {
+      if (!soundOn || !audioCtx || audioCtx.state !== 'running') return;
+      const now = audioCtx.currentTime;
+
+      freqs.forEach((f, i) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        const filter = audioCtx.createBiquadFilter();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now);
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(500, now);
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(i === 0 ? 0.026 : 0.013, now + 1.2);
+        gain.gain.linearRampToValueAtTime(0.0001, now + duration);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(bgBus);
+
+        osc.start(now);
+        osc.stop(now + duration + 0.12);
+      });
+    }
+
+    function startBgMusic() {
+      if (bgTimer || !soundOn || !audioCtx || audioCtx.state !== 'running') return;
+      playSoftPad(bgChords[chordIndex], 4.4);
+      chordIndex = (chordIndex + 1) % bgChords.length;
+
+      bgTimer = setInterval(() => {
+        if (!soundOn || !audioCtx || audioCtx.state !== 'running') return;
+        playSoftPad(bgChords[chordIndex], 4.4);
+        const melodyNote = notes[Math.floor(Math.random() * notes.length)];
+        setTimeout(() => playTone(melodyNote, 1.5, 'sine', 0.02), 1450);
+        chordIndex = (chordIndex + 1) % bgChords.length;
+      }, 3900);
+    }
+
+    function stopBgMusic() {
+      if (bgTimer) {
+        clearInterval(bgTimer);
+        bgTimer = null;
+      }
+    }
+
+    function playWelcomeChime() {
+      if (!soundOn || !audioCtx || audioCtx.state !== 'running' || introPlayed) return;
+      introPlayed = true;
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+        setTimeout(() => playTone(f, 1.1, 'sine', 0.028), idx * 180);
+      });
+    }
+
+    function unlockAndStartAudio() {
+      if (!soundOn) return;
+      const ctx = ensureAudioCtx();
+      if (!ctx) return;
+
+      const tryRun = () => {
+        if (ctx.state === 'running') {
+          playWelcomeChime();
+          startBgMusic();
+          startHeartbeatLoop();
+          cleanupUnlockListeners();
+        }
+      };
+
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(tryRun).catch(() => {});
+      } else {
+        tryRun();
+      }
+    }
+
+    function cleanupUnlockListeners() {
+      ['pointerdown', 'touchstart', 'keydown'].forEach(ev => {
+        window.removeEventListener(ev, unlockAndStartAudio);
+      });
+    }
+
+    function playTone(freq, duration = 0.28, type = 'sine', volume = 0.035) {
+      if (!soundOn) return;
+      const ctx = ensureAudioCtx();
+      if (!ctx || ctx.state !== 'running') return;
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+
+      gain.gain.setValueAtTime(0.001, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(volume, ctx.currentTime + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+
+      osc.connect(gain);
+      gain.connect(fxBus);
+      osc.start();
+      osc.stop(ctx.currentTime + duration + 0.02);
+    }
+
+    let lastSparkTime = 0;
+    function playSparkle() {
+      const now = Date.now();
+      if (now - lastSparkTime < 110) return;
+      lastSparkTime = now;
+      const f = notes[Math.floor(Math.random() * notes.length)];
+      playTone(f, 0.25, 'sine', 0.022);
+    }
+
+    function playChord() {
+      if (!soundOn) return;
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+        setTimeout(() => playTone(f, 0.55, 'sine', 0.026), idx * 80);
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      startHeartbeatLoop();
+      unlockAndStartAudio();
+    });
+    window.addEventListener('pageshow', unlockAndStartAudio);
+    ['pointerdown', 'touchstart', 'keydown'].forEach(ev => {
+      window.addEventListener(ev, unlockAndStartAudio, { passive: true });
+    });
+
+    const soundBtn = document.getElementById('soundBtn');
+    soundBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      soundOn = !soundOn;
+      soundBtn.textContent = soundOn ? '🔊' : '🔇';
+      if (soundOn) {
+        unlockAndStartAudio();
+        startHeartbeatLoop();
+      } else {
+        stopBgMusic();
+      }
+    });
+
+    // Vizual qism
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const hearts = ['❤️', '🩷', '💕', '💗', '💓', '💘', '💖'];
+    const letterColors = ['#ffd6e4', '#ff8fab', '#ffc2d1', '#ffe5ec', '#ffb3c6'];
+    const LETTER = 'SH';
+    let w, h, particles = [], mode = 'free';
+
+    function resize() {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    function heartPoint(t, scale) {
+      const x = 16 * Math.pow(Math.sin(t), 3);
+      const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+      return { x: w / 2 + x * scale, y: h / 2 + y * scale - 24 };
+    }
+
+    // "SH" harfi nuqtalari (chapda S, o'ngda H)
+    function shPoints() {
+      const size = Math.min(w, h) * 0.34;
+      const cx = w / 2;
+      const cy = h / 2 - 22;
+      const halfH = size / 2;
+      const pts = [];
+
+      // S harfi (chap tomon)
+      const sCx = cx - size * 0.72;
+      const sR = size * 0.27;
+      for (let i = 0; i < 48; i++) {
+        const u = i / 47;
+        let x, y;
+        if (u < 0.5) {
+          const p = u / 0.5;
+          const a = -0.25 * Math.PI - p * (1.35 * Math.PI);
+          x = sCx + Math.cos(a) * sR;
+          y = cy - sR * 0.85 + Math.sin(a) * sR;
+        } else {
+          const p = (u - 0.5) / 0.5;
+          const a = -0.5 * Math.PI + p * (1.35 * Math.PI);
+          x = sCx + Math.cos(a) * sR;
+          y = cy + sR * 0.85 + Math.sin(a) * sR;
+        }
+        pts.push({ x, y });
+      }
+
+      // H harfi (o'ng tomon)
+      const hCx = cx + size * 0.62;
+      const hHalfW = size * 0.3;
+      // Chap ustun
+      for (let i = 0; i < 18; i++) {
+        pts.push({ x: hCx - hHalfW, y: cy - halfH + (i / 17) * size });
+      }
+      // O'ng ustun
+      for (let i = 0; i < 18; i++) {
+        pts.push({ x: hCx + hHalfW, y: cy - halfH + (i / 17) * size });
+      }
+      // O'rta chiziq
+      for (let i = 0; i < 12; i++) {
+        pts.push({ x: hCx - hHalfW + (i / 11) * (hHalfW * 2), y: cy });
+      }
+
+      return pts;
+    }
+
+    function addParticle(x, y, vx, vy, size, glyph, isLetter = false) {
+      particles.push({
+        x, y, vx, vy,
+        size: size || (18 + Math.random() * 14),
+        glyph: glyph || (Math.random() < 0.34 ? LETTER : hearts[Math.floor(Math.random() * hearts.length)]),
+        isLetter,
+        color: letterColors[Math.floor(Math.random() * letterColors.length)],
+        life: 1,
+        tx: null, ty: null,
+        rot: (Math.random() - 0.5) * 0.5,
+        vr: (Math.random() - 0.5) * 0.035
+      });
+    }
+
+    function burst(x, y, count = 26) {
+      for (let i = 0; i < count; i++) {
+        const a = (Math.PI * 2 * i) / count + Math.random() * 0.3;
+        const sp = 2 + Math.random() * 6.5;
+        const makeLetter = i % 3 === 0;
+        addParticle(
+          x, y,
+          Math.cos(a) * sp,
+          Math.sin(a) * sp,
+          makeLetter ? (20 + Math.random() * 14) : (20 + Math.random() * 18),
+          makeLetter ? LETTER : hearts[Math.floor(Math.random() * hearts.length)],
+          makeLetter
+        );
+      }
+    }
+
+    function formHeart() {
+      mode = 'heart';
+      particles = [];
+      playChord();
+      const scale = Math.min(w, h) / 42;
+      const total = 96;
+      for (let i = 0; i < total; i++) {
+        const t = (Math.PI * 2 * i) / total;
+        const p = heartPoint(t, scale);
+        addParticle(
+          Math.random() * w,
+          Math.random() * h,
+          0, 0,
+          Math.max(16, scale * 1.15),
+          hearts[i % hearts.length],
+          false
+        );
+        const last = particles[particles.length - 1];
+        last.tx = p.x;
+        last.ty = p.y;
+        last.life = 999;
+      }
+      addParticle(w / 2, h / 2 - 24, 0, 0, Math.min(w, h) * 0.16, LETTER, true);
+      const centerL = particles[particles.length - 1];
+      centerL.tx = w / 2;
+      centerL.ty = h / 2 - 24;
+      centerL.rot = 0;
+      centerL.vr = 0;
+      centerL.life = 999;
+      centerL.color = '#fff5f8';
+    }
+
+    function formSH() {
+      mode = 'sh';
+      particles = [];
+      playChord();
+      const pts = shPoints();
+      pts.forEach((p, i) => {
+        const useHeart = i % 5 === 0;
+        addParticle(
+          Math.random() * w,
+          Math.random() * h,
+          0, 0,
+          useHeart ? 20 : 22,
+          useHeart ? hearts[i % hearts.length] : LETTER,
+          !useHeart
+        );
+        const last = particles[particles.length - 1];
+        last.tx = p.x;
+        last.ty = p.y;
+        last.life = 999;
+      });
+    }
+
+    heartBtn.addEventListener('click', (e) => {
+      mode = 'free';
+      doDukDuk(true);
+      const r = e.currentTarget.getBoundingClientRect();
+      burst(r.left + r.width / 2, r.top + r.height / 2, 34);
+    });
+
+    document.getElementById('formHeartBtn').addEventListener('click', formHeart);
+    document.getElementById('formShBtn').addEventListener('click', formSH);
+
+    let drawing = false;
+    window.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.big-heart, button')) return;
+      drawing = true;
+      mode = 'free';
+      playSparkle();
+      burst(e.clientX, e.clientY, 10);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!drawing) return;
+      playSparkle();
+      const makeLetter = Math.random() < 0.42;
+      addParticle(
+        e.clientX, e.clientY,
+        (Math.random() - 0.5) * 2,
+        -1 - Math.random() * 2,
+        makeLetter ? (20 + Math.random() * 10) : (22 + Math.random() * 14),
+        makeLetter ? LETTER : hearts[Math.floor(Math.random() * hearts.length)],
+        makeLetter
+      );
+    });
+    window.addEventListener('pointerup', () => drawing = false);
+
+    function loop() {
+      ctx.clearRect(0, 0, w, h);
+
+      if (mode === 'free' && Math.random() < 0.25) {
+        const makeLetter = Math.random() < 0.35;
+        addParticle(
+          Math.random() * w,
+          h + 20,
+          (Math.random() - 0.5) * 1.2,
+          -1.6 - Math.random() * 2.2,
+          makeLetter ? (18 + Math.random() * 12) : (16 + Math.random() * 18),
+          makeLetter ? LETTER : hearts[Math.floor(Math.random() * hearts.length)],
+          makeLetter
+        );
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        if (p.tx !== null) {
+          p.x += (p.tx - p.x) * 0.08;
+          p.y += (p.ty - p.y) * 0.08;
+        } else {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.035;
+          p.life -= 0.006;
+        }
+        p.rot += p.vr;
+
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, Math.max(0, p.life));
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        if (p.isLetter) {
+          ctx.font = `900 ${p.size}px system-ui, -apple-system, sans-serif`;
+          ctx.fillStyle = p.color;
+          ctx.shadowColor = 'rgba(255, 105, 180, 0.9)';
+          ctx.shadowBlur = 20;
+        } else {
+          ctx.font = `${p.size}px system-ui, apple color emoji, segoe ui emoji`;
+          ctx.shadowBlur = 0;
+        }
+
+        ctx.fillText(p.glyph, 0, 0);
+        ctx.restore();
+
+        if (p.life <= 0 || p.y < -80 || p.y > h + 100) {
+          particles.splice(i, 1);
+        }
+      }
+      requestAnimationFrame(loop);
+    }
+
+    burst(w / 2, h / 2, 28);
+    loop();
+  </script>
+</body>
+</html>
